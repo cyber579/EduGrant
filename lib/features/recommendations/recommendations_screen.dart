@@ -8,6 +8,8 @@ import '../../shared/widgets/responsive_layout.dart';
 import '../../shared/widgets/status_badge.dart';
 import '../../shared/widgets/custom_button.dart';
 import '../auth/auth_controller.dart';
+import '../dashboard/student_dashboard_screen.dart';
+import '../documents/document_vault_screen.dart';
 import '../scholarships/scholarship_list_screen.dart';
 import 'recommendation_engine.dart';
 
@@ -22,10 +24,30 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
   final Map<String, MlPredictionResult> _mlPredictions = {};
   final Map<String, String> _mlErrors = {};
   final Set<String> _loadingIds = {};
+  MlHealthStatus? _mlHealth;
+  bool _checkingHealth = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkMlHealth();
+  }
+
+  Future<void> _checkMlHealth() async {
+    setState(() => _checkingHealth = true);
+    final status = await MlService.instance.checkHealth();
+    if (mounted) {
+      setState(() {
+        _mlHealth = status;
+        _checkingHealth = false;
+      });
+    }
+  }
 
   Future<void> _runMlPrediction(
     Student student,
     ScholarshipRecommendation rec,
+    DocumentReadinessInfo docReadiness,
   ) async {
     setState(() {
       _loadingIds.add(rec.program.id);
@@ -40,12 +62,20 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
         dependentsCount: student.dependentsCount,
         hasAchievements: (student.achievements ?? '').trim().isNotEmpty,
         hasOrganization: (student.organization ?? '').trim().isNotEmpty,
-        docCompletenessRatio: 1.0,
+        docCompletenessRatio: docReadiness.ratio,
         programCategory: rec.program.category,
         minGpaRequired: rec.minGpaRequired ?? 3.0,
       );
       if (mounted) {
-        setState(() => _mlPredictions[rec.program.id] = result);
+        setState(() {
+          _mlPredictions[rec.program.id] = result;
+          _mlHealth = MlHealthStatus(
+            ok: true,
+            modelLoaded: true,
+            selectedModel: result.algorithm,
+            message: 'Layanan ML aktif (${result.algorithm})',
+          );
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -64,6 +94,8 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
     final user = authState.user;
     final student = authState.student;
     final programsAsync = ref.watch(scholarshipListProvider);
+    final activeReg = ref.watch(studentActiveRegistrationProvider).valueOrNull;
+    final vaultDocs = ref.watch(vaultDocumentsProvider).valueOrNull ?? const [];
 
     return ResponsiveLayout(
       currentRoute: '/recommendations',
@@ -94,6 +126,24 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
                           ? 'Lengkapi profil data mahasiswa (IPK, semester, penghasilan orang tua) untuk melihat analisis kelayakan yang akurat.'
                           : 'Profil Aktif: IPK ${student.gpa.toStringAsFixed(2)} • Semester ${student.semester} • ${student.faculty}',
                       style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        StatusBadge(
+                          label: _checkingHealth
+                              ? 'Memeriksa Layanan ML...'
+                              : (_mlHealth?.message ?? 'Layanan ML belum diperiksa'),
+                          type: _mlHealth?.ok == true ? BadgeType.success : BadgeType.warning,
+                        ),
+                        const SizedBox(width: 8),
+                        if (!_checkingHealth && _mlHealth?.ok != true)
+                          TextButton.icon(
+                            onPressed: _checkMlHealth,
+                            icon: const Icon(Icons.refresh, size: 15),
+                            label: const Text('Cek Ulang', style: TextStyle(fontSize: 12)),
+                          ),
+                      ],
                     ),
                   ],
                 ),
@@ -132,6 +182,11 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
                     itemCount: recs.length,
                     itemBuilder: (context, index) {
                       final rec = recs[index];
+                      final docReadiness = RecommendationEngine.evaluateDocumentReadiness(
+                        program: rec.program,
+                        activeRegistration: activeReg,
+                        vaultDocuments: vaultDocs,
+                      );
                       final mlRes = _mlPredictions[rec.program.id];
                       final mlErr = _mlErrors[rec.program.id];
                       final isMlLoading = _loadingIds.contains(rec.program.id);
@@ -188,6 +243,13 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
                                       child: Text('✕ $r', style: const TextStyle(fontSize: 12, color: AppColors.danger)),
                                     )),
                               ],
+                              const SizedBox(height: 8),
+                              Text(
+                                docReadiness.totalRequired > 0
+                                    ? 'Kesiapan Berkas Wajib: ${(docReadiness.ratio * 100).toStringAsFixed(0)}% (${docReadiness.fulfilledRequired}/${docReadiness.totalRequired} • ${docReadiness.sourceLabel})'
+                                    : 'Kesiapan Berkas Wajib: 100% (${docReadiness.sourceLabel})',
+                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                              ),
                               if (mlRes != null) ...[
                                 const SizedBox(height: 12),
                                 Container(
@@ -202,9 +264,16 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        '🤖 Prediksi ML (${mlRes.algorithm}): ${mlRes.isEligible ? "Berpeluang Layak" : "Risiko Tidak Layak"} — ${(mlRes.eligibilityProbability * 100).toStringAsFixed(1)}%',
+                                        '🤖 Prediksi Kesesuaian ML (${mlRes.algorithm}): ${mlRes.recommendationTier} — ${(mlRes.eligibilityProbability * 100).toStringAsFixed(1)}%',
                                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.purple),
                                       ),
+                                      if (!rec.isEligible && mlRes.isEligible) ...[
+                                        const SizedBox(height: 4),
+                                        const Text(
+                                          'Catatan: Prediksi ML bersifat pendukung dan tidak menggantikan syarat wajib program yang belum terpenuhi.',
+                                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.danger),
+                                        ),
+                                      ],
                                       if (mlRes.keyFactors.isNotEmpty) ...[
                                         const SizedBox(height: 4),
                                         Text('Faktor: ${mlRes.keyFactors.join(" • ")}', style: const TextStyle(fontSize: 12)),
@@ -219,9 +288,21 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
                               ],
                               if (mlErr != null) ...[
                                 const SizedBox(height: 10),
-                                Text(
-                                  'Layanan ML tidak aktif / tidak terjangkau ($mlErr). Jalankan ml_service/app.py untuk inferensi ML.',
-                                  style: const TextStyle(fontSize: 11, color: AppColors.warning),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        mlErr,
+                                        style: const TextStyle(fontSize: 11, color: AppColors.warning),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: isMlLoading
+                                          ? null
+                                          : () => _runMlPrediction(student, rec, docReadiness),
+                                      child: const Text('Coba Lagi', style: TextStyle(fontSize: 12)),
+                                    ),
+                                  ],
                                 ),
                               ],
                               const SizedBox(height: 14),
@@ -234,7 +315,7 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
                                     variant: ButtonVariant.outline,
                                     icon: Icons.analytics_outlined,
                                     isLoading: isMlLoading,
-                                    onPressed: () => _runMlPrediction(student, rec),
+                                    onPressed: () => _runMlPrediction(student, rec, docReadiness),
                                   ),
                                   CustomButton(
                                     label: 'Detail Program',

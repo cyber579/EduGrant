@@ -25,3 +25,10 @@ key.properties
 
 # Local Android SDK configuration
 android/local.properties
+
+# Python ML backend caches & virtual environments (keep ml_service source, data, and artifacts tracked)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/

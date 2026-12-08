@@ -1,12 +1,18 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:edugrant_flutter/core/config/supabase_config.dart';
 import 'package:edugrant_flutter/core/utils/formatters.dart';
 import 'package:edugrant_flutter/core/utils/validators.dart';
 import 'package:edugrant_flutter/models/document.dart';
+import 'package:edugrant_flutter/models/registration.dart';
 import 'package:edugrant_flutter/models/scholarship.dart';
 import 'package:edugrant_flutter/models/student.dart';
+import 'package:edugrant_flutter/models/vault_document.dart';
+import 'package:edugrant_flutter/services/ml_service.dart';
 import 'package:edugrant_flutter/features/documents/document_completeness_checker.dart';
 import 'package:edugrant_flutter/features/notifications/deadline_notification_service.dart';
 import 'package:edugrant_flutter/features/recommendations/recommendation_engine.dart';
@@ -176,6 +182,146 @@ void main() {
     test('DeadlineNotificationService computes window keys and expired state', () {
       expect(DeadlineNotificationService.windowKeyFor(openAcademicProgram), equals('3d'));
       expect(DeadlineNotificationService.windowKeyFor(expiredProgram), equals('expired'));
+    });
+
+    test('RecommendationEngine computes actual document readiness from Vault and Registration', () {
+      final emptyReadiness = RecommendationEngine.evaluateDocumentReadiness(
+        program: openAcademicProgram,
+      );
+      expect(emptyReadiness.ratio, equals(0.0));
+      expect(emptyReadiness.fulfilledRequired, equals(0));
+      expect(emptyReadiness.totalRequired, equals(2));
+
+      final vaultReadiness = RecommendationEngine.evaluateDocumentReadiness(
+        program: openAcademicProgram,
+        vaultDocuments: [
+          VaultDocument(
+            id: 'v1',
+            studentId: 's1',
+            docCode: 'doc-ktm',
+            documentName: 'KTM',
+            storagePath: 'u1/vault/ktm.pdf',
+            originalFilename: 'ktm.pdf',
+            mimeType: 'application/pdf',
+            fileSizeBytes: 1000,
+            updatedAt: now,
+          ),
+        ],
+      );
+      expect(vaultReadiness.ratio, equals(0.5));
+      expect(vaultReadiness.fulfilledRequired, equals(1));
+      expect(vaultReadiness.sourceLabel, equals('Arsip Berkas'));
+
+      final regReadiness = RecommendationEngine.evaluateDocumentReadiness(
+        program: openAcademicProgram,
+        activeRegistration: Registration(
+          id: 'reg1',
+          studentId: 's1',
+          scholarshipProgramId: 'p1',
+          registrationNumber: 'EDUG/2026/0001',
+          submittedAt: now,
+          uploadedDocuments: [
+            UploadedDocument(
+              id: 'u1',
+              registrationId: 'reg1',
+              requiredDocumentId: 'd1',
+              storagePath: 'u1/reg1/d1/ktm.pdf',
+              originalFilename: 'ktm.pdf',
+              mimeType: 'application/pdf',
+              fileSizeBytes: 1000,
+              status: 'verified',
+              uploadedAt: now,
+            ),
+            UploadedDocument(
+              id: 'u2',
+              registrationId: 'reg1',
+              requiredDocumentId: 'd2',
+              storagePath: 'u1/reg1/d2/transkrip.pdf',
+              originalFilename: 'transkrip.pdf',
+              mimeType: 'application/pdf',
+              fileSizeBytes: 1000,
+              status: 'pending',
+              uploadedAt: now,
+            ),
+          ],
+        ),
+      );
+      expect(regReadiness.ratio, equals(1.0));
+      expect(regReadiness.fulfilledRequired, equals(2));
+      expect(regReadiness.sourceLabel, equals('Pendaftaran Aktif'));
+    });
+
+    test('MlService handles health, predict payload/response, and offline errors gracefully', () async {
+      Map<String, dynamic>? capturedBody;
+      final mockClient = MockClient((request) async {
+        if (request.url.path == '/health') {
+          return http.Response(
+            jsonEncode({
+              'status': 'ok',
+              'model_loaded': true,
+              'selected_model': 'Random Forest',
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/predict') {
+          capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'is_eligible': true,
+              'eligibility_probability': 0.875,
+              'recommendation_tier': 'Sangat Direkomendasikan',
+              'algorithm': 'Random Forest',
+              'dataset_note': 'Synthetic note',
+              'key_factors': ['IPK 3.75 >= batas 3.50'],
+            }),
+            200,
+          );
+        }
+        return http.Response('Not Found', 404);
+      });
+
+      final service = MlService.withClient(mockClient, baseUrl: 'https://ml.example.com');
+      final health = await service.checkHealth();
+      expect(health.ok, isTrue);
+      expect(health.modelLoaded, isTrue);
+      expect(health.selectedModel, equals('Random Forest'));
+
+      final prediction = await service.predictEligibility(
+        gpa: 3.75,
+        semester: 5,
+        parentIncomeMillion: 2.5,
+        dependentsCount: 3,
+        hasAchievements: true,
+        hasOrganization: true,
+        docCompletenessRatio: 0.5,
+        programCategory: 'Akademik',
+        minGpaRequired: 3.50,
+      );
+      expect(capturedBody?['doc_completeness_ratio'], equals(0.5));
+      expect(capturedBody?['has_achievements'], equals(1));
+      expect(prediction.isEligible, isTrue);
+      expect(prediction.eligibilityProbability, equals(0.875));
+      expect(prediction.keyFactors, contains('IPK 3.75 >= batas 3.50'));
+
+      final offlineClient = MockClient((_) async => throw Exception('Connection refused'));
+      final offlineService = MlService.withClient(offlineClient, baseUrl: 'https://ml.example.com');
+      final offlineHealth = await offlineService.checkHealth();
+      expect(offlineHealth.ok, isFalse);
+      expect(
+        () => offlineService.predictEligibility(
+          gpa: 3.5,
+          semester: 5,
+          parentIncomeMillion: 3.0,
+          dependentsCount: 2,
+          hasAchievements: false,
+          hasOrganization: false,
+          docCompletenessRatio: 0.0,
+          programCategory: 'Akademik',
+          minGpaRequired: 3.5,
+        ),
+        throwsException,
+      );
     });
   });
 }

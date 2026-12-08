@@ -1,0 +1,114 @@
+{
+  "problem": "Klasifikasi Kelayakan & Prediksi Kecocokan Pendaftar Beasiswa EduGrant",
+  "dataset_type": "Synthetic Educational Dataset (1200 records, 70/15/15 stratified train/val/test split)",
+  "dataset_limitation": "Dataset dibuat secara sintetis untuk tujuan edukasi karena belum tersedia data historis produksi yang memadai. Performa model mencerminkan pola dataset sintetis dan bukan perilaku mahasiswa riil.",
+  "sklearn_version": "1.9.1",
+  "total_samples": 1200,
+  "train_samples": 840,
+  "validation_samples": 180,
+  "test_samples": 180,
+  "positive_rate": 0.5908,
+  "selected_model": "Random Forest",
+  "top_features": [
+    {
+      "feature": "gpa",
+      "importance": 0.2939
+    },
+    {
+      "feature": "doc_completeness_ratio",
+      "importance": 0.2673
+    },
+    {
+      "feature": "min_gpa_required",
+      "importance": 0.0934
+    },
+    {
+      "feature": "parent_income_million",
+      "importance": 0.0856
+    },
+    {
+      "feature": "program_category_Akademik",
+      "importance": 0.0804
+    },
+    {
+      "feature": "dependents_count",
+      "importance": 0.061
+    },
+    {
+      "feature": "program_category_Talenta & Inovasi",
+      "importance": 0.035
+    },
+    {
+      "feature": "semester",
+      "importance": 0.0335
+    }
+  ],
+  "models_comparison": {
+    "Logistic Regression": {
+      "cv_f1_mean": 0.8625,
+      "cv_f1_std": 0.0183,
+      "train_f1": 0.8744,
+      "val_accuracy": 0.8333,
+      "val_f1": 0.8684,
+      "test_accuracy": 0.7944,
+      "test_precision": 0.8108,
+      "test_recall": 0.8491,
+      "test_f1": 0.8295,
+      "test_roc_auc": 0.871,
+      "confusion_matrix": [
+        [
+          53,
+          21
+        ],
+        [
+          16,
+          90
+        ]
+      ]
+    },
+    "Decision Tree": {
+      "cv_f1_mean": 0.9004,
+      "cv_f1_std": 0.0102,
+      "train_f1": 0.924,
+      "val_accuracy": 0.8333,
+      "val_f1": 0.8636,
+      "test_accuracy": 0.8389,
+      "test_precision": 0.8468,
+      "test_recall": 0.8868,
+      "test_f1": 0.8664,
+      "test_roc_auc": 0.893,
+      "confusion_matrix": [
+        [
+          57,
+          17
+        ],
+        [
+          12,
+          94
+        ]
+      ]
+    },
+    "Random Forest": {
+      "cv_f1_mean": 0.9032,
+      "cv_f1_std": 0.0119,
+      "train_f1": 0.9538,
+      "val_accuracy": 0.8667,
+      "val_f1": 0.8938,
+      "test_accuracy": 0.8667,
+      "test_precision": 0.8534,
+      "test_recall": 0.934,
+      "test_f1": 0.8919,
+      "test_roc_auc": 0.9383,
+      "confusion_matrix": [
+        [
+          57,
+          17
+        ],
+        [
+          7,
+          99
+        ]
+      ]
+    }
+  }
+}

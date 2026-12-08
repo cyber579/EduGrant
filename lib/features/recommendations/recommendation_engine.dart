@@ -1,6 +1,23 @@
 import '../../models/scholarship.dart';
 import '../../models/student.dart';
+import '../../models/registration.dart';
+import '../../models/vault_document.dart';
 import '../../core/utils/formatters.dart';
+import '../documents/document_completeness_checker.dart';
+
+class DocumentReadinessInfo {
+  final double ratio;
+  final int fulfilledRequired;
+  final int totalRequired;
+  final String sourceLabel;
+
+  const DocumentReadinessInfo({
+    required this.ratio,
+    required this.fulfilledRequired,
+    required this.totalRequired,
+    required this.sourceLabel,
+  });
+}
 
 class ScholarshipRecommendation {
   final ScholarshipProgram program;
@@ -24,6 +41,52 @@ class ScholarshipRecommendation {
 /// Tidak pernah menampilkan program yang tidak memenuhi syarat atau sudah tutup sebagai kecocokan terkonfirmasi.
 class RecommendationEngine {
   RecommendationEngine._();
+
+  /// Menghitung rasio kelengkapan dokumen wajib aktual (0.0 - 1.0) untuk program tertentu
+  /// berdasarkan pendaftaran aktif mahasiswa (jika ada) atau Arsip Berkas (Vault).
+  static DocumentReadinessInfo evaluateDocumentReadiness({
+    required ScholarshipProgram program,
+    Registration? activeRegistration,
+    List<VaultDocument> vaultDocuments = const [],
+  }) {
+    final requiredDocs = program.requiredDocuments.where((d) => d.isRequired).toList();
+    if (requiredDocs.isEmpty) {
+      return const DocumentReadinessInfo(
+        ratio: 1.0,
+        fulfilledRequired: 0,
+        totalRequired: 0,
+        sourceLabel: 'Tanpa Berkas Wajib',
+      );
+    }
+
+    if (activeRegistration != null && activeRegistration.scholarshipProgramId == program.id) {
+      final report = DocumentCompletenessChecker.evaluate(
+        requiredDocuments: program.requiredDocuments,
+        uploadedDocuments: activeRegistration.uploadedDocuments,
+      );
+      return DocumentReadinessInfo(
+        ratio: report.uploadCompletenessRatio,
+        fulfilledRequired: report.uploadedRequired,
+        totalRequired: report.totalRequired,
+        sourceLabel: 'Pendaftaran Aktif',
+      );
+    }
+
+    final vaultCodes = vaultDocuments
+        .map((v) => v.docCode.trim().toLowerCase())
+        .where((c) => c.isNotEmpty)
+        .toSet();
+    final matched = requiredDocs
+        .where((req) => vaultCodes.contains(req.docCode.trim().toLowerCase()))
+        .length;
+
+    return DocumentReadinessInfo(
+      ratio: matched / requiredDocs.length,
+      fulfilledRequired: matched,
+      totalRequired: requiredDocs.length,
+      sourceLabel: matched > 0 ? 'Arsip Berkas' : 'Belum Ada Berkas',
+    );
+  }
 
   static double? extractMinGpa(ScholarshipProgram prog) {
     final textPool = [
