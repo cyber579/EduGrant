@@ -12,6 +12,7 @@ class AuthState {
   final UserProfile? user;
   final Student? student;
   final String? errorMessage;
+  final String? warningMessage;
 
   const AuthState({
     this.isLoading = false,
@@ -19,6 +20,7 @@ class AuthState {
     this.user,
     this.student,
     this.errorMessage,
+    this.warningMessage,
   });
 
   bool get isAuthenticated => user != null;
@@ -31,6 +33,7 @@ class AuthState {
     UserProfile? user,
     Student? student,
     String? errorMessage,
+    String? warningMessage,
     bool clearUser = false,
   }) {
     return AuthState(
@@ -39,6 +42,7 @@ class AuthState {
       user: clearUser ? null : (user ?? this.user),
       student: clearUser ? null : (student ?? this.student),
       errorMessage: errorMessage,
+      warningMessage: warningMessage,
     );
   }
 }
@@ -46,6 +50,7 @@ class AuthState {
 class AuthNotifier extends StateNotifier<AuthState> {
   final SupabaseService _service;
   StreamSubscription<dynamic>? _authSub;
+  bool _isSigningIn = false;
 
   AuthNotifier(this._service) : super(const AuthState()) {
     _init();
@@ -78,6 +83,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final event = authState.event;
       final session = authState.session;
       if (event == AuthChangeEvent.signedIn && session != null) {
+        if (_isSigningIn) return;
         await _loadAuthenticatedUser(session.user);
       } else if (event == AuthChangeEvent.signedOut) {
         if (!state.isDemoMode) {
@@ -94,14 +100,21 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> _loadAuthenticatedUser(User authUser) async {
     final profile = await _service.ensureProfileForAuthUser(authUser);
     Student? student;
+    String? warningMessage;
     if (profile != null && profile.isStudent) {
-      student = await _service.getCurrentStudent(profile.id);
+      final sync = await _service.ensureStudentProfileForAuthUser(
+        authUser,
+        profile: profile,
+      );
+      student = sync.student;
+      warningMessage = sync.warningMessage;
     }
     state = state.copyWith(
       isLoading: false,
       isDemoMode: false,
       user: profile,
       student: student,
+      warningMessage: warningMessage,
     );
   }
 
@@ -115,6 +128,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
 
     state = state.copyWith(isLoading: true, errorMessage: null);
+    _isSigningIn = true;
     try {
       final res = await _service.signIn(email: email, password: password);
       final user = res.user;
@@ -131,8 +145,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
 
       Student? student;
+      String? warningMessage;
       if (profile != null && profile.isStudent) {
-        student = await _service.getCurrentStudent(profile.id);
+        final sync = await _service.ensureStudentProfileForAuthUser(
+          user,
+          profile: profile,
+        );
+        student = sync.student;
+        warningMessage = sync.warningMessage;
       }
 
       state = state.copyWith(
@@ -140,6 +160,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         isDemoMode: false,
         user: profile,
         student: student,
+        warningMessage: warningMessage,
       );
       return true;
     } catch (e) {
@@ -148,6 +169,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
         errorMessage: e.toString().replaceAll('Exception: ', ''),
       );
       return false;
+    } finally {
+      _isSigningIn = false;
     }
   }
 

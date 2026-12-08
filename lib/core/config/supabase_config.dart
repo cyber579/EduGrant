@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Konfigurasi Terpusat Supabase, AI API, & ML Service untuk EduGrant.
@@ -9,6 +10,9 @@ class SupabaseConfig {
   static const String defaultMlUrl = 'http://127.0.0.1:8000';
   static const String storageBucket = 'scholarship-documents';
   static const String androidOAuthRedirect = 'id.ac.edugrant.app://login-callback';
+
+  static String get emailRedirectUrl =>
+      kIsWeb ? Uri.base.origin : androidOAuthRedirect;
 
   static const String _envUrl = String.fromEnvironment(
     'SUPABASE_URL',

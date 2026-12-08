@@ -24,6 +24,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _passwordController = TextEditingController();
   String _selectedRole = 'student';
   ConnectionCheckResult? _connectionResult;
+  String? _loginError;
 
   @override
   void initState() {
@@ -47,6 +48,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
+    setState(() => _loginError = null);
 
     final success = await ref.read(authProvider.notifier).signIn(
           _emailController.text,
@@ -56,7 +58,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     if (!mounted) return;
     if (success) {
-      AppToast.show(context, 'Berhasil masuk ke portal EduGrant', type: ToastType.success);
+      final warning = ref.read(authProvider).warningMessage;
+      if (warning != null) {
+        AppToast.show(context, warning, type: ToastType.warning);
+      } else {
+        AppToast.show(context, 'Berhasil masuk ke portal EduGrant', type: ToastType.success);
+      }
       if (_selectedRole == 'admin') {
         context.go('/admin-dashboard');
       } else {
@@ -64,15 +71,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } else {
       final err = ref.read(authProvider).errorMessage ?? 'Gagal masuk. Periksa email dan password.';
+      setState(() => _loginError = err);
       AppToast.show(context, err, type: ToastType.error);
     }
   }
 
   Future<void> _handleGoogleLogin() async {
+    setState(() => _loginError = null);
     final ok = await ref.read(authProvider.notifier).signInWithGoogle();
     if (!mounted) return;
     if (!ok) {
       final err = ref.read(authProvider).errorMessage ?? 'Google Login gagal.';
+      setState(() => _loginError = err);
       AppToast.show(context, err, type: ToastType.error);
     } else {
       AppToast.show(
@@ -95,7 +105,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }) {
     _emailController.text = email;
     _passwordController.text = password;
-    setState(() => _selectedRole = role);
+    setState(() {
+      _selectedRole = role;
+      _loginError = null;
+    });
 
     ref.read(authProvider.notifier).setDemoUser(
           id: 'USR-${email.split('@').first}',
@@ -339,6 +352,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     isRequired: true,
                     prefixIcon: const Icon(Icons.lock_outline, size: 20, color: AppColors.textLight),
                   ),
+                  if (_loginError != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        border: Border.all(color: AppColors.danger.withValues(alpha: 0.4)),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.error_outline, size: 18, color: AppColors.danger),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _loginError!,
+                              style: const TextStyle(fontSize: 13, color: AppColors.danger, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 20),
 
                   CustomButton(

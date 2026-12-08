@@ -59,8 +59,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
     if (mounted) {
       if (success) {
-        AppToast.show(context, 'Pendaftaran akun berhasil! Silakan masuk.', type: ToastType.success);
-        context.go('/login');
+        final auth = ref.read(authProvider);
+        if (auth.warningMessage != null) {
+          AppToast.show(context, auth.warningMessage!, type: ToastType.warning);
+        } else if (!auth.isAuthenticated) {
+          AppToast.show(
+            context,
+            'Pendaftaran akun berhasil! Silakan cek dan konfirmasi email Anda terlebih dahulu sebelum masuk.',
+            type: ToastType.success,
+          );
+        } else {
+          AppToast.show(context, 'Pendaftaran akun dan profil berhasil!', type: ToastType.success);
+        }
+        if (!auth.isAuthenticated) {
+          context.go('/login');
+        }
       } else {
         final err = ref.read(authProvider).errorMessage ?? 'Gagal mendaftar akun.';
         AppToast.show(context, err, type: ToastType.error);

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/auth_controller.dart';
@@ -20,12 +21,25 @@ import '../../features/selection/admin_scoring_screen.dart';
 import '../../features/results/student_result_screen.dart';
 import '../../features/results/admin_results_screen.dart';
 
-final appRouterProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authProvider);
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
 
-  return GoRouter(
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final refreshNotifier = _RouterRefreshNotifier();
+
+  ref.listen<AuthState>(authProvider, (previous, next) {
+    if (previous?.isAuthenticated != next.isAuthenticated ||
+        previous?.isAdmin != next.isAdmin) {
+      refreshNotifier.refresh();
+    }
+  });
+
+  final router = GoRouter(
     initialLocation: '/login',
+    refreshListenable: refreshNotifier,
     redirect: (context, state) {
+      final authState = ref.read(authProvider);
       final path = state.uri.path;
       final isAuthRoute = path == '/login' || path == '/register';
       final isAdminRoute = path.startsWith('/admin-');
@@ -153,4 +167,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  ref.onDispose(() {
+    router.dispose();
+    refreshNotifier.dispose();
+  });
+
+  return router;
 });

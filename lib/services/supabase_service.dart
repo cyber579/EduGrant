@@ -23,6 +23,16 @@ class ConnectionCheckResult {
   });
 }
 
+class StudentProfileSyncResult {
+  final Student? student;
+  final String? warningMessage;
+
+  const StudentProfileSyncResult({
+    this.student,
+    this.warningMessage,
+  });
+}
+
 /// Service Terpusat Supabase EduGrant
 /// Mengelola Auth (Email & Google OAuth), PostgreSQL, Private Storage, dan Vault.
 class SupabaseService {
@@ -30,6 +40,7 @@ class SupabaseService {
   SupabaseService._internal();
 
   bool _isInitialized = false;
+  final Map<String, Future<StudentProfileSyncResult>> _pendingStudentSyncs = {};
 
   bool get isInitialized => _isInitialized && SupabaseConfig.isConfigured;
 
@@ -177,44 +188,166 @@ class SupabaseService {
     );
   }
 
+  int _parseInt(dynamic val, int fallback) {
+    if (val is int) return val;
+    if (val is num) return val.toInt();
+    return int.tryParse(val?.toString().trim() ?? '') ?? fallback;
+  }
+
+  double _parseDouble(dynamic val, double fallback) {
+    if (val is double) return val;
+    if (val is num) return val.toDouble();
+    return double.tryParse(val?.toString().trim() ?? '') ?? fallback;
+  }
+
+  Map<String, dynamic>? _buildStudentProfilePayload(Map<String, dynamic>? meta) {
+    if (meta == null) return null;
+    final nim = meta['nim']?.toString().trim() ?? '';
+    if (nim.isEmpty) return null;
+
+    final rawGender = meta['gender']?.toString().trim();
+    final gender = (rawGender == 'Laki-laki' || rawGender == 'Perempuan')
+        ? rawGender
+        : 'Laki-laki';
+
+    final semester = _parseInt(meta['semester'], 1).clamp(1, 14);
+    final gpa = _parseDouble(meta['gpa'], 3.50).clamp(0.0, 4.0);
+    final parentIncome = _parseDouble(meta['parent_income'], 3000000);
+    final dependentsCount = _parseInt(meta['dependents_count'], 2);
+
+    return {
+      'nim': nim,
+      'faculty': (meta['faculty']?.toString().trim().isNotEmpty ?? false)
+          ? meta['faculty'].toString().trim()
+          : 'Teknologi Informasi',
+      'study_program': (meta['study_program']?.toString().trim().isNotEmpty ?? false)
+          ? meta['study_program'].toString().trim()
+          : 'Teknik Informatika',
+      'semester': semester,
+      'gpa': gpa,
+      'phone': meta['phone']?.toString() ?? '',
+      'gender': gender,
+      'address': meta['address']?.toString() ?? '',
+      'parent_income': parentIncome < 0 ? 0.0 : parentIncome,
+      'dependents_count': dependentsCount < 1 ? 1 : dependentsCount,
+      'economic_condition': (meta['economic_condition']?.toString().trim().isNotEmpty ?? false)
+          ? meta['economic_condition'].toString().trim()
+          : 'Membutuhkan bantuan pendidikan',
+      'organization': meta['organization']?.toString() ?? '',
+      'achievements': meta['achievements']?.toString() ?? '',
+    };
+  }
+
   Future<AuthResponse> signUp({
     required String email,
     required String password,
     required String fullName,
     Map<String, dynamic>? studentMeta,
   }) async {
+    final normalizedStudentData = _buildStudentProfilePayload(studentMeta);
     final response = await client.auth.signUp(
       email: email.trim(),
       password: password,
+      emailRedirectTo: SupabaseConfig.emailRedirectUrl,
       data: {
         'full_name': fullName.trim(),
-        'nim': studentMeta?['nim'] ?? '',
+        'nim': normalizedStudentData?['nim'] ?? (studentMeta?['nim']?.toString().trim() ?? ''),
+        if (normalizedStudentData != null) ...normalizedStudentData,
       },
     );
 
     final user = response.user;
-    if (user != null && studentMeta != null && (studentMeta['nim']?.toString().isNotEmpty ?? false)) {
-      await upsertStudentProfile(
-        profileId: user.id,
-        data: {
-          'nim': studentMeta['nim'],
-          'faculty': studentMeta['faculty'] ?? 'Teknologi Informasi',
-          'study_program': studentMeta['study_program'] ?? 'Teknik Informatika',
-          'semester': studentMeta['semester'] ?? 1,
-          'gpa': studentMeta['gpa'] ?? 3.50,
-          'phone': studentMeta['phone'] ?? '',
-          'gender': studentMeta['gender'] ?? 'Laki-laki',
-          'address': studentMeta['address'] ?? '',
-          'parent_income': studentMeta['parent_income'] ?? 3000000,
-          'dependents_count': studentMeta['dependents_count'] ?? 2,
-          'economic_condition': studentMeta['economic_condition'] ?? 'Membutuhkan bantuan pendidikan',
-          'organization': studentMeta['organization'] ?? '',
-          'achievements': studentMeta['achievements'] ?? '',
-        },
+    // Jangan INSERT ke public.students jika response.session == null (email belum dikonfirmasi),
+    // karena request masih berstatus anon dan akan ditolak policy RLS students_insert_own (42501).
+    if (response.session != null && user != null && normalizedStudentData != null) {
+      await ensureStudentProfileForAuthUser(
+        user,
+        profile: UserProfile(
+          id: user.id,
+          fullName: fullName.trim(),
+          role: 'student',
+        ),
+        fallbackMeta: normalizedStudentData,
       );
     }
 
     return response;
+  }
+
+  /// Pastikan mahasiswa (role == 'student') dengan session aktif memiliki baris public.students.
+  /// Idempotent: memeriksa profil existing, mencegah duplikasi request paralel, dan memakai user_metadata.
+  Future<StudentProfileSyncResult> ensureStudentProfileForAuthUser(
+    User authUser, {
+    required UserProfile profile,
+    Map<String, dynamic>? fallbackMeta,
+  }) async {
+    if (!_isInitialized ||
+        currentSession == null ||
+        currentAuthUser?.id != authUser.id ||
+        !profile.isStudent) {
+      return const StudentProfileSyncResult();
+    }
+
+    final inflight = _pendingStudentSyncs[authUser.id];
+    if (inflight != null) {
+      return await inflight;
+    }
+
+    final future = _syncStudentProfileForAuthUser(
+      authUser,
+      profile: profile,
+      fallbackMeta: fallbackMeta,
+    );
+    _pendingStudentSyncs[authUser.id] = future;
+    try {
+      return await future;
+    } finally {
+      _pendingStudentSyncs.remove(authUser.id);
+    }
+  }
+
+  Future<StudentProfileSyncResult> _syncStudentProfileForAuthUser(
+    User authUser, {
+    required UserProfile profile,
+    Map<String, dynamic>? fallbackMeta,
+  }) async {
+    final existing = await getCurrentStudent(profile.id);
+    if (existing != null) {
+      return StudentProfileSyncResult(student: existing);
+    }
+
+    final payload = _buildStudentProfilePayload(authUser.userMetadata) ??
+        _buildStudentProfilePayload(fallbackMeta);
+    if (payload == null) {
+      return const StudentProfileSyncResult();
+    }
+
+    try {
+      final created = await upsertStudentProfile(
+        profileId: profile.id,
+        data: payload,
+      );
+      return StudentProfileSyncResult(student: created);
+    } on PostgrestException catch (e) {
+      debugPrint('ensureStudentProfileForAuthUser PostgrestException: ${e.code} ${e.message}');
+      final lower = e.message.toLowerCase();
+      if (e.code == '23505' || lower.contains('nim')) {
+        return const StudentProfileSyncResult(
+          warningMessage:
+              'Akun aktif, namun NIM sudah terdaftar pada akun lain sehingga profil mahasiswa belum tersimpan.',
+        );
+      }
+      return StudentProfileSyncResult(
+        warningMessage:
+            'Akun aktif, namun profil mahasiswa gagal dibuat otomatis (${e.message}). Anda dapat melengkapinya saat mendaftar beasiswa.',
+      );
+    } catch (e) {
+      debugPrint('ensureStudentProfileForAuthUser error: $e');
+      return const StudentProfileSyncResult(
+        warningMessage:
+            'Akun aktif, namun profil mahasiswa gagal dibuat otomatis. Anda dapat melengkapinya saat mendaftar beasiswa.',
+      );
+    }
   }
 
   /// Pastikan user OAuth pertama kali memiliki baris pada public.profiles (role='student')
@@ -307,7 +440,7 @@ class SupabaseService {
     } else {
       row = await client
           .from('students')
-          .insert(payload)
+          .upsert(payload, onConflict: 'profile_id')
           .select('*, profiles(*)')
           .single();
     }
