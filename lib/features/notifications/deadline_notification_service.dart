@@ -84,7 +84,7 @@ class DeadlineNotificationService {
             'message': notif.message,
           }, onConflict: 'profile_id, scholarship_program_id, reminder_window');
         } catch (_) {
-          // Aman diabaikan bila tabel migrasi 006 belum dijalankan atau dalam mode demo
+          // Aman diabaikan bila tabel migrasi 006 belum dijalankan
         }
       }
     }

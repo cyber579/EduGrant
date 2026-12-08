@@ -8,7 +8,6 @@ import '../../models/student.dart';
 
 class AuthState {
   final bool isLoading;
-  final bool isDemoMode;
   final UserProfile? user;
   final Student? student;
   final String? errorMessage;
@@ -16,7 +15,6 @@ class AuthState {
 
   const AuthState({
     this.isLoading = false,
-    this.isDemoMode = false,
     this.user,
     this.student,
     this.errorMessage,
@@ -29,7 +27,6 @@ class AuthState {
 
   AuthState copyWith({
     bool? isLoading,
-    bool? isDemoMode,
     UserProfile? user,
     Student? student,
     String? errorMessage,
@@ -38,7 +35,6 @@ class AuthState {
   }) {
     return AuthState(
       isLoading: isLoading ?? this.isLoading,
-      isDemoMode: isDemoMode ?? this.isDemoMode,
       user: clearUser ? null : (user ?? this.user),
       student: clearUser ? null : (student ?? this.student),
       errorMessage: errorMessage,
@@ -57,7 +53,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> _init() async {
-    state = state.copyWith(isLoading: true);
+    state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       await _service.ensureInitialized();
       if (_service.isInitialized) {
@@ -67,11 +63,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
           await _loadAuthenticatedUser(authUser);
           return;
         }
+        state = state.copyWith(isLoading: false);
+        return;
       }
-      state = state.copyWith(isLoading: false);
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: _service.lastInitError ??
+            'Tidak dapat terhubung ke server Supabase. Periksa koneksi internet Anda lalu coba lagi.',
+      );
     } catch (e) {
       debugPrint('Auth init error: $e');
-      state = state.copyWith(isLoading: false);
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Gagal menginisialisasi sesi autentikasi: $e',
+      );
     }
   }
 
@@ -86,9 +91,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         if (_isSigningIn) return;
         await _loadAuthenticatedUser(session.user);
       } else if (event == AuthChangeEvent.signedOut) {
-        if (!state.isDemoMode) {
-          state = const AuthState();
-        }
+        state = const AuthState();
       }
     });
   }
@@ -111,21 +114,29 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
     state = state.copyWith(
       isLoading: false,
-      isDemoMode: false,
       user: profile,
       student: student,
       warningMessage: warningMessage,
     );
   }
 
-  Future<bool> signIn(String email, String password, {String? expectedRole}) async {
-    if (!_service.isInitialized) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: 'Supabase belum terhubung. Atur koneksi Supabase di menu Pengaturan atau gunakan Mode Demo.',
-      );
-      return false;
+  Future<bool> _ensureBackendReady() async {
+    if (_service.isInitialized) return true;
+    final ok = await _service.ensureInitialized();
+    if (ok && _service.isInitialized) {
+      _subscribeAuthChanges();
+      return true;
     }
+    state = state.copyWith(
+      isLoading: false,
+      errorMessage: _service.lastInitError ??
+          'Tidak dapat terhubung ke server Supabase. Periksa koneksi internet Anda lalu coba lagi.',
+    );
+    return false;
+  }
+
+  Future<bool> signIn(String email, String password, {String? expectedRole}) async {
+    if (!await _ensureBackendReady()) return false;
 
     state = state.copyWith(isLoading: true, errorMessage: null);
     _isSigningIn = true;
@@ -157,7 +168,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       state = state.copyWith(
         isLoading: false,
-        isDemoMode: false,
         user: profile,
         student: student,
         warningMessage: warningMessage,
@@ -175,12 +185,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<bool> signInWithGoogle() async {
-    if (!_service.isInitialized) {
-      state = state.copyWith(
-        errorMessage: 'Hubungkan Supabase terlebih dahulu sebelum menggunakan Google Login.',
-      );
-      return false;
-    }
+    if (!await _ensureBackendReady()) return false;
 
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
@@ -210,13 +215,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String fullName,
     required Map<String, dynamic> studentMeta,
   }) async {
-    if (!_service.isInitialized) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: 'Supabase belum terhubung. Lengkapi konfigurasi Supabase terlebih dahulu.',
-      );
-      return false;
-    }
+    if (!await _ensureBackendReady()) return false;
 
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
@@ -247,7 +246,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<void> refreshStudentProfile() async {
     final user = state.user;
-    if (user == null || state.isDemoMode || !_service.isInitialized) return;
+    if (user == null || !_service.isInitialized) return;
     final student = await _service.getCurrentStudent(user.id);
     state = state.copyWith(student: student);
   }
@@ -257,54 +256,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> signOut() async {
-    if (!state.isDemoMode && _service.isInitialized) {
+    if (_service.isInitialized) {
       await _service.signOut();
     }
     state = const AuthState();
-  }
-
-  void setDemoUser({
-    required String id,
-    required String name,
-    required String email,
-    required String role,
-    String? nim,
-    double gpa = 3.75,
-    int semester = 5,
-    double parentIncome = 3000000,
-  }) {
-    final profile = UserProfile(
-      id: id,
-      fullName: name,
-      role: role,
-    );
-
-    Student? student;
-    if (role == 'student') {
-      student = Student(
-        id: 'STD-$id',
-        profileId: id,
-        nim: nim ?? '220101001',
-        faculty: 'Teknologi Informasi',
-        studyProgram: 'Teknik Informatika',
-        semester: semester,
-        gpa: gpa,
-        parentIncome: parentIncome,
-        dependentsCount: 3,
-        economicCondition: 'Membutuhkan bantuan pendidikan',
-        achievements: 'Finalis Kompetisi Inovasi Kampus',
-        organization: 'Himpunan Mahasiswa Informatika',
-        profile: profile,
-      );
-    }
-
-    state = state.copyWith(
-      user: profile,
-      student: student,
-      isDemoMode: true,
-      isLoading: false,
-      errorMessage: null,
-    );
   }
 
   @override

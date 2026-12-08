@@ -8,20 +8,17 @@ import '../../shared/widgets/responsive_layout.dart';
 import '../../shared/widgets/status_badge.dart';
 import '../../shared/widgets/custom_button.dart';
 import '../../services/supabase_service.dart';
-import '../../services/demo_fallback_service.dart';
 import '../../models/scholarship.dart';
 import '../auth/auth_controller.dart';
 
 final scholarshipDetailProvider = FutureProvider.family.autoDispose<ScholarshipProgram?, String>((ref, id) async {
-  final authState = ref.watch(authProvider);
-  if (SupabaseService.instance.isInitialized && !authState.isDemoMode) {
-    return await SupabaseService.instance.getScholarshipById(id);
+  if (!SupabaseService.instance.isInitialized) {
+    final ok = await SupabaseService.instance.ensureInitialized();
+    if (!ok) {
+      throw Exception('Tidak dapat terhubung ke server Supabase. Periksa koneksi internet Anda.');
+    }
   }
-  final demos = DemoFallbackService.getDemoScholarships();
-  for (final d in demos) {
-    if (d.id == id) return d;
-  }
-  return null;
+  return await SupabaseService.instance.getScholarshipById(id);
 });
 
 class ScholarshipDetailScreen extends ConsumerWidget {
@@ -45,7 +42,26 @@ class ScholarshipDetailScreen extends ConsumerWidget {
       },
       child: progAsync.when(
         loading: () => const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator())),
-        error: (err, _) => Center(child: Text('Gagal memuat detail beasiswa: $err')),
+        error: (err, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Gagal memuat detail beasiswa: ${err.toString().replaceAll("Exception: ", "")}',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => ref.invalidate(scholarshipDetailProvider(scholarshipId)),
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Coba Lagi'),
+                ),
+              ],
+            ),
+          ),
+        ),
         data: (prog) {
           if (prog == null) {
             return const Center(child: Text('Program beasiswa tidak ditemukan.'));

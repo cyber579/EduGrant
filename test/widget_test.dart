@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:edugrant_flutter/core/config/supabase_config.dart';
 import 'package:edugrant_flutter/core/utils/formatters.dart';
 import 'package:edugrant_flutter/core/utils/validators.dart';
@@ -20,6 +21,22 @@ void main() {
       expect(SupabaseConfig.isServiceRoleKey('sb_secret_123456789'), isTrue);
       expect(SupabaseConfig.isServiceRoleKey('service_role_key_admin'), isTrue);
       expect(SupabaseConfig.isServiceRoleKey('sb_publishable_safe_key_12345'), isFalse);
+    });
+
+    test('SupabaseConfig loads central defaults and ignores stale SharedPreferences', () async {
+      SharedPreferences.setMockInitialValues({
+        'edugrant_supabase_url': 'https://stale-project.supabase.co',
+        'edugrant_supabase_publishable_key': '',
+      });
+
+      await SupabaseConfig.loadSavedConfig();
+
+      expect(SupabaseConfig.url, equals('https://ojgrziewecqjdkxlceuo.supabase.co'));
+      expect(
+        SupabaseConfig.publishableKey,
+        equals('sb_publishable_K03ExGgbM2krLCiZYfpdew_XDv1CkGS'),
+      );
+      expect(SupabaseConfig.isConfigured, isTrue);
     });
 
     test('AppFormatters formats currency, date, and file size', () {

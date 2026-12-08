@@ -40,14 +40,17 @@ class SupabaseService {
   SupabaseService._internal();
 
   bool _isInitialized = false;
+  Future<bool>? _initFuture;
+  String? _lastInitError;
   final Map<String, Future<StudentProfileSyncResult>> _pendingStudentSyncs = {};
 
   bool get isInitialized => _isInitialized && SupabaseConfig.isConfigured;
+  String? get lastInitError => _lastInitError;
 
   SupabaseClient get client {
     if (!_isInitialized) {
       throw StateError(
-        'Supabase belum diinisialisasi. Lengkapi URL dan Publishable Key di Pengaturan Supabase.',
+        'Koneksi Supabase belum siap. Periksa koneksi internet Anda lalu coba lagi.',
       );
     }
     return Supabase.instance.client;
@@ -56,29 +59,48 @@ class SupabaseService {
   Future<bool> ensureInitialized() async {
     if (!SupabaseConfig.isConfigured) {
       _isInitialized = false;
+      _lastInitError = 'Konfigurasi Supabase belum lengkap atau tidak valid.';
       return false;
     }
+
     try {
-      // Cek apakah instance sudah terbentuk
       Supabase.instance.client;
       _isInitialized = true;
+      _lastInitError = null;
       return true;
     } catch (_) {
-      try {
-        await Supabase.initialize(
-          url: SupabaseConfig.url,
-          publishableKey: SupabaseConfig.publishableKey,
-          authOptions: const FlutterAuthClientOptions(
-            authFlowType: AuthFlowType.pkce,
-          ),
-        );
-        _isInitialized = true;
-        return true;
-      } catch (e) {
-        debugPrint('Supabase init error: $e');
-        _isInitialized = false;
-        return false;
+      final ongoing = _initFuture;
+      if (ongoing != null) {
+        return await ongoing;
       }
+
+      final future = _initializeClient();
+      _initFuture = future;
+      try {
+        return await future;
+      } finally {
+        _initFuture = null;
+      }
+    }
+  }
+
+  Future<bool> _initializeClient() async {
+    try {
+      await Supabase.initialize(
+        url: SupabaseConfig.url,
+        publishableKey: SupabaseConfig.publishableKey,
+        authOptions: const FlutterAuthClientOptions(
+          authFlowType: AuthFlowType.pkce,
+        ),
+      );
+      _isInitialized = true;
+      _lastInitError = null;
+      return true;
+    } catch (e) {
+      debugPrint('Supabase init error: $e');
+      _isInitialized = false;
+      _lastInitError = e.toString();
+      return false;
     }
   }
 

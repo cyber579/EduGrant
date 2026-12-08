@@ -15,8 +15,14 @@ import '../auth/auth_controller.dart';
 final vaultDocumentsProvider = FutureProvider.autoDispose<List<VaultDocument>>((ref) async {
   final authState = ref.watch(authProvider);
   final student = authState.student;
-  if (student == null || authState.isDemoMode || !SupabaseService.instance.isInitialized) {
+  if (student == null) {
     return [];
+  }
+  if (!SupabaseService.instance.isInitialized) {
+    final ok = await SupabaseService.instance.ensureInitialized();
+    if (!ok) {
+      throw Exception('Tidak dapat terhubung ke server Supabase.');
+    }
   }
   return await SupabaseService.instance.listVaultDocuments(student.id);
 });
@@ -44,8 +50,12 @@ class _DocumentVaultScreenState extends ConsumerState<DocumentVaultScreen> {
     final student = authState.student;
     final user = authState.user;
 
-    if (student == null || user == null || authState.isDemoMode || !SupabaseService.instance.isInitialized) {
-      AppToast.show(context, 'Arsip berkas memerlukan akun mahasiswa yang terhubung ke Supabase.', type: ToastType.warning);
+    if (student == null || user == null) {
+      AppToast.show(context, 'Lengkapi profil akademik mahasiswa terlebih dahulu.', type: ToastType.warning);
+      return;
+    }
+    if (!SupabaseService.instance.isInitialized) {
+      AppToast.show(context, 'Tidak dapat terhubung ke server Supabase. Periksa koneksi internet Anda.', type: ToastType.error);
       return;
     }
 

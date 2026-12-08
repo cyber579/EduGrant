@@ -14,8 +14,14 @@ import '../notifications/deadline_notifications_screen.dart';
 final studentActiveRegistrationProvider = FutureProvider.autoDispose<Registration?>((ref) async {
   final authState = ref.watch(authProvider);
   final student = authState.student;
-  if (student == null || authState.isDemoMode || !SupabaseService.instance.isInitialized) {
+  if (student == null) {
     return null;
+  }
+  if (!SupabaseService.instance.isInitialized) {
+    final ok = await SupabaseService.instance.ensureInitialized();
+    if (!ok) {
+      throw Exception('Tidak dapat terhubung ke server Supabase.');
+    }
   }
   return await SupabaseService.instance.getRegistrationByStudent(student.id);
 });

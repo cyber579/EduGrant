@@ -17,9 +17,12 @@ import '../auth/auth_controller.dart';
 import '../dashboard/admin_dashboard_screen.dart';
 
 final adminRegistrationsProvider = FutureProvider.autoDispose<List<Registration>>((ref) async {
-  final authState = ref.watch(authProvider);
-  if (!SupabaseService.instance.isInitialized || authState.isDemoMode) {
-    return [];
+  ref.watch(authProvider);
+  if (!SupabaseService.instance.isInitialized) {
+    final ok = await SupabaseService.instance.ensureInitialized();
+    if (!ok) {
+      throw Exception('Tidak dapat terhubung ke server Supabase. Periksa koneksi internet Anda.');
+    }
   }
   return await SupabaseService.instance.listRegistrations();
 });
@@ -297,7 +300,7 @@ class _AdminDocumentVerificationScreenState
                     child: Padding(
                       padding: EdgeInsets.all(32),
                       child: Center(
-                        child: Text('Tidak ada berkas yang masuk dalam antrean (atau sedang dalam Mode Demo).'),
+                        child: Text('Tidak ada berkas yang masuk dalam antrean verifikasi.'),
                       ),
                     ),
                   );

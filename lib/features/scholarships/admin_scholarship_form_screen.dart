@@ -141,8 +141,13 @@ class _AdminScholarshipFormScreenState
     }
 
     if (!SupabaseService.instance.isInitialized) {
-      AppToast.show(context, 'Hubungkan Supabase terlebih dahulu untuk menyimpan program beasiswa ke database.', type: ToastType.warning);
-      return;
+      final ok = await SupabaseService.instance.ensureInitialized();
+      if (!ok) {
+        if (mounted) {
+          AppToast.show(context, 'Tidak dapat terhubung ke server Supabase. Periksa koneksi internet Anda lalu coba lagi.', type: ToastType.error);
+        }
+        return;
+      }
     }
 
     setState(() => _isSaving = true);

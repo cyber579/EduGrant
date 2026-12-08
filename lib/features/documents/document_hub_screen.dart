@@ -61,8 +61,8 @@ class _DocumentHubScreenState extends ConsumerState<DocumentHubScreen> {
         if (mounted) {
           AppToast.show(
             context,
-            'Mode Demo Aktif: hubungkan Supabase agar berkas tersimpan ke Private Storage.',
-            type: ToastType.warning,
+            'Tidak dapat terhubung ke server Supabase. Periksa koneksi internet Anda lalu coba lagi.',
+            type: ToastType.error,
           );
         }
         return;

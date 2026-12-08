@@ -190,18 +190,11 @@ class _StepperRegistrationScreenState
       final authState = ref.read(authProvider);
       final user = authState.user;
 
-      if (authState.isDemoMode || !SupabaseService.instance.isInitialized) {
-        final year = DateTime.now().year;
-        final randomDigits = 1000 + (DateTime.now().millisecondsSinceEpoch % 9000);
-        setState(() {
-          _isSubmitting = false;
-          _generatedRegNumber = 'EDUG/$year/$randomDigits';
-          _currentStep = 5;
-        });
-        if (mounted) {
-          AppToast.show(context, 'Simulasi pendaftaran berhasil dicatat (Mode Demo Lokal).', type: ToastType.info);
+      if (!SupabaseService.instance.isInitialized) {
+        final ok = await SupabaseService.instance.ensureInitialized();
+        if (!ok) {
+          throw Exception('Tidak dapat terhubung ke server Supabase. Periksa koneksi internet Anda lalu coba lagi.');
         }
-        return;
       }
 
       if (user == null) {

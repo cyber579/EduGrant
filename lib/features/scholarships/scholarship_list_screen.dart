@@ -7,19 +7,21 @@ import '../../shared/widgets/responsive_layout.dart';
 import '../../shared/widgets/status_badge.dart';
 import '../../shared/widgets/custom_button.dart';
 import '../../services/supabase_service.dart';
-import '../../services/demo_fallback_service.dart';
 import '../../models/scholarship.dart';
 import '../auth/auth_controller.dart';
 
 final scholarshipListProvider = FutureProvider.autoDispose<List<ScholarshipProgram>>((ref) async {
   final authState = ref.watch(authProvider);
-  if (SupabaseService.instance.isInitialized && !authState.isDemoMode) {
-    final isAdmin = authState.isAdmin;
-    return await SupabaseService.instance.listScholarships(
-      statusFilter: isAdmin ? null : 'published',
-    );
+  if (!SupabaseService.instance.isInitialized) {
+    final ok = await SupabaseService.instance.ensureInitialized();
+    if (!ok) {
+      throw Exception('Tidak dapat terhubung ke server Supabase. Periksa koneksi internet Anda.');
+    }
   }
-  return DemoFallbackService.getDemoScholarships();
+  final isAdmin = authState.isAdmin;
+  return await SupabaseService.instance.listScholarships(
+    statusFilter: isAdmin ? null : 'published',
+  );
 });
 
 class ScholarshipListScreen extends ConsumerStatefulWidget {
@@ -110,7 +112,26 @@ class _ScholarshipListScreenState extends ConsumerState<ScholarshipListScreen> {
             const SizedBox(height: 24),
             scholarshipsAsync.when(
               loading: () => const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator())),
-              error: (err, _) => Center(child: Text('Gagal memuat beasiswa: $err')),
+              error: (err, _) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Gagal memuat beasiswa: ${err.toString().replaceAll("Exception: ", "")}',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: () => ref.invalidate(scholarshipListProvider),
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: const Text('Coba Lagi'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               data: (programs) {
                 var filtered = programs;
                 if (_selectedCategory != 'Semua') {

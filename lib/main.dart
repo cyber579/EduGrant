@@ -16,10 +16,10 @@ void main() async {
     debugPrint(
       initialized
           ? '✅ [EduGrant Flutter] Supabase Client berhasil diinisialisasi.'
-          : '⚠️ [EduGrant Flutter] Gagal inisialisasi Supabase.',
+          : '⚠️ [EduGrant Flutter] Gagal inisialisasi Supabase: ${SupabaseService.instance.lastInitError ?? "error tidak diketahui"}',
     );
   } else {
-    debugPrint('ℹ️ [EduGrant Flutter] Kredensial Supabase belum lengkap. Siap untuk konfigurasi atau Mode Demo.');
+    debugPrint('⚠️ [EduGrant Flutter] Konfigurasi Supabase tidak valid; inisialisasi dilewati.');
   }
 
   runApp(
