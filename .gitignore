@@ -25,3 +25,10 @@ key.properties
 
 # Local Android SDK configuration
 android/local.properties
+
+# Allow Flutter Web production build
+!build/
+build/*
+!build/web/
+build/web/*
+!build/web/**
