@@ -1,0 +1,45 @@
+name: edugrant_flutter
+description: "EduGrant - Sistem Pengelolaan dan Seleksi Beasiswa Terpadu (Flutter for Android & Web)"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+  flutter: ">=3.19.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+
+  # Backend & Database
+  supabase_flutter: ^2.8.0
+
+  # State Management
+  flutter_riverpod: ^2.6.1
+
+  # Navigation & Routing
+  go_router: ^14.6.2
+
+  # Document Picking, File Handling & Networking
+  file_picker: ^8.1.7
+  http: ^1.2.0
+  url_launcher: ^6.3.0
+  shared_preferences: ^2.3.0
+
+  # UI & Formatting
+  intl: ^0.19.0
+  google_fonts: ^6.2.1
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/icons/

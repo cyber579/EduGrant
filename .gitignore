@@ -1,0 +1,27 @@
+﻿# Flutter and Dart
+.dart_tool/
+.packages
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# IDE
+.idea/
+.vscode/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Android signing files
+*.jks
+*.keystore
+key.properties
+
+# Logs
+*.log
+
+# Local Android SDK configuration
+android/local.properties
